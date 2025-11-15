@@ -1,0 +1,143 @@
+"""
+N-S推动几何实验模拟
+基于认知宇宙学框架的球体涌现演示
+Author: [您的名字]
+License: MIT
+"""
+
+import numpy as np
+import matplotlib.pyplot as plt
+from mpl_toolkits.mplot3d import Axes3D
+import matplotlib.animation as animation
+from scipy.spatial.distance import cdist
+import warnings
+warnings.filterwarnings('ignore')
+
+class NSPushGeometry:
+    """
+    N-S推动几何模拟器
+    演示从简单N-S规则到球体几何的涌现
+    """
+    
+    def __init__(self, n_s=200, push_strength=1.0, repulsion_strength=0.5):
+        # 系统参数
+        self.n_s = n_s  # S点数量
+        self.push_strength = push_strength  # N-S推动强度
+        self.repulsion_strength = repulsion_strength  # S-S排斥强度
+        
+        # 初始化系统
+        self.reset_system()
+        
+    def reset_system(self):
+        """重置系统到初始随机状态"""
+        # N点固定在原点
+        self.n_position = np.array([[0, 0, 0]])
+        
+        # S点随机分布在立方体中
+        self.s_positions = np.random.uniform(-2, 2, (self.n_s, 3))
+        
+        # 记录轨迹用于可视化
+        self.trajectory = [self.s_positions.copy()]
+        
+    def ns_push_force(self, r):
+        """N-S推动力计算"""
+        # 使用调和推动模型: V = -κ/r + λ/r²
+        r_norm = np.linalg.norm(r, axis=1, keepdims=True)
+        r_hat = r / (r_norm + 1e-8)
+        
+        # 推动力: F = -∇V = -κ/r² + 2λ/r³
+        attraction = -self.push_strength / (r_norm**2 + 1e-8)
+        repulsion = 2 * self.repulsion_strength / (r_norm**3 + 1e-8)
+        
+        force = (attraction + repulsion) * r_hat
+        return force
+    
+    def ss_repulsion_force(self):
+        """S-S排斥力计算"""
+        forces = np.zeros_like(self.s_positions)
+        
+        for i in range(self.n_s):
+            # 计算与其他所有S点的距离
+            diff = self.s_positions[i] - self.s_positions
+            distances = np.linalg.norm(diff, axis=1)
+            
+            # 排除自身
+            mask = distances > 0
+            diff = diff[mask]
+            distances = distances[mask]
+            
+            if len(distances) > 0:
+                # 排斥力与距离平方成反比
+                repulsion = self.repulsion_strength / (distances**2 + 1e-8)
+                force = np.sum(repulsion[:, None] * diff / (distances[:, None] + 1e-8), axis=0)
+                forces[i] = force
+                
+        return forces
+    
+    def calculate_optimal_radius(self):
+        """计算理论最优半径"""
+        # R = 2λ/κ (对于调和推动模型p=1, q=2)
+        return 2 * self.repulsion_strength / self.push_strength
+    
+    def update_system(self, dt=0.01):
+        """更新系统状态"""
+        # 计算N-S推动力
+        ns_vectors = -self.s_positions  # 从S指向N的向量
+        ns_forces = self.ns_push_force(ns_vectors)
+        
+        # 计算S-S排斥力
+        ss_forces = self.ss_repulsion_force()
+        
+        # 总力
+        total_forces = ns_forces + ss_forces
+        
+        # 更新位置 (简单的欧拉积分)
+        self.s_positions += total_forces * dt
+        
+        # 记录轨迹
+        self.trajectory.append(self.s_positions.copy())
+        
+        return np.linalg.norm(total_forces, axis=1).mean()  # 返回平均力大小
+    
+    def calculate_geometry_metrics(self):
+        """计算几何度量"""
+        distances = np.linalg.norm(self.s_positions, axis=1)
+        mean_radius = np.mean(distances)
+        radius_std = np.std(distances)
+        
+        # 计算球面拟合误差
+        theoretical_r = self.calculate_optimal_radius()
+        sphere_error = np.mean(np.abs(distances - theoretical_r))
+        
+        return {
+            'mean_radius': mean_radius,
+            'radius_std': radius_std,
+            'theoretical_radius': theoretical_r,
+            'sphere_error': sphere_error,
+            'compactness': radius_std / mean_radius  # 紧凑度度量
+        }
+    
+    def run_simulation(self, n_steps=500, dt=0.01):
+        """运行完整模拟"""
+        print("开始N-S推动几何模拟...")
+        print(f"理论预测半径: {self.calculate_optimal_radius():.3f}")
+        
+        forces_history = []
+        metrics_history = []
+        
+        for step in range(n_steps):
+            avg_force = self.update_system(dt)
+            forces_history.append(avg_force)
+            
+            if step % 50 == 0:
+                metrics = self.calculate_geometry_metrics()
+                metrics_history.append(metrics)
+                print(f"步骤 {step}: 平均力 = {avg_force:.6f}, "
+                      f"实际半径 = {metrics['mean_radius']:.3f}, "
+                      f"球体误差 = {metrics['sphere_error']:.3f}")
+        
+        final_metrics = self.calculate_geometry_metrics()
+        print(f"\n模拟完成!")
+        print(f"最终半径: {final_metrics['mean_radius']:.3f} "
+              f"(理论: {final_metrics['theoretical_radius']:.3f})")
+        print(f"最终球体误差: {final_me
